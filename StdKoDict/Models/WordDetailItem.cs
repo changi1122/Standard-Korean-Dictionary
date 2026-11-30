@@ -390,6 +390,44 @@ namespace 표준국어대사전.Models
             return grid;
         }
 
+        // 뜻풀이마다 처음에 보여 줄 예문 개수
+        private const int EXAMPLE_PREVIEW_COUNT = 3;
+
+        // 숨긴 예문을 펼치고 접는 '더 보기' 링크 문단.
+        // RichTextBlock은 블록 단위로 숨길 수 없어서, 누를 때마다 숨긴 문단을 이 링크 바로 앞에 넣었다 뺀다.
+        private Paragraph CreateExampleToggle(RichTextBlock rtb, List<Paragraph> hiddenExamples)
+        {
+            // 예문·관계어 흐름에 끼어들지 않도록 오른쪽 끝에 붙인다
+            Paragraph toggle = new Paragraph { Margin = new Thickness(30, 0, 10, 4), FontSize = 13 * FONTMAGNIFICATION,
+                                               FontFamily = new FontFamily(FONTFAMILY), TextAlignment = TextAlignment.Right };
+            string collapsedText = $"더 보기 ({hiddenExamples.Count}) ▾";
+            Run label = new Run { Text = collapsedText };
+            Hyperlink link = new Hyperlink();
+            link.Inlines.Add(label);
+
+            bool expanded = false;
+            link.Click += (sender, args) =>
+            {
+                if (expanded)
+                {
+                    foreach (Paragraph p in hiddenExamples)
+                        rtb.Blocks.Remove(p);
+                    label.Text = collapsedText;
+                }
+                else
+                {
+                    int index = rtb.Blocks.IndexOf(toggle);
+                    for (int i = 0; i < hiddenExamples.Count; i++)
+                        rtb.Blocks.Insert(index + i, hiddenExamples[i]);
+                    label.Text = "접기 ▴";
+                }
+                expanded = !expanded;
+            };
+
+            toggle.Inlines.Add(link);
+            return toggle;
+        }
+
         // 네모 안 숫자 (예: 문형 묶음 번호). 유니코드에 해당 문자가 없어 Border로 그린다.
         private Border CreateNumberBadge(int number)
         {
@@ -774,7 +812,7 @@ namespace 표준국어대사전.Models
 
                     for (int j = 0; j < patterns.Count; j++)
                     {
-                        Paragraph para2 = new Paragraph { Margin = new Thickness(20, 30, 0, 20), FontSize = 18 * FONTMAGNIFICATION,
+                        Paragraph para2 = new Paragraph { Margin = new Thickness(20, 30, 0, 10), FontSize = 18 * FONTMAGNIFICATION,
                                                           FontFamily = new FontFamily(FONTFAMILY) };
 
                         // 문형 번호 (웹 사전처럼 회색 네모 안 숫자)
@@ -958,7 +996,7 @@ namespace 표준국어대사전.Models
                                 }
                             }
 
-                            Paragraph para3 = new Paragraph { Margin = new Thickness(5, 15, 0, 15), FontSize = 15 * FONTMAGNIFICATION,
+                            Paragraph para3 = new Paragraph { Margin = new Thickness(5, 28, 0, 14), FontSize = 15 * FONTMAGNIFICATION,
                                                               FontFamily = new FontFamily(FONTFAMILY) };
 
                             // 의미 번호
@@ -1065,13 +1103,22 @@ namespace 표준국어대사전.Models
                             if (IsExampleVisible && definitions[k].examples != null)
                             {
                                 List<string> examples = definitions[k].examples;
+                                List<Paragraph> hiddenExamples = new List<Paragraph>();
                                 for (int l = 0; l < examples.Count; l++)
                                 {
-                                    Paragraph para4 = new Paragraph { Margin = new Thickness(30, 4, 0, 4), FontSize = 14 * FONTMAGNIFICATION,
+                                    Paragraph para4 = new Paragraph { Margin = new Thickness(30, 7, 0, 7), FontSize = 14 * FONTMAGNIFICATION,
                                                                       FontFamily = new FontFamily(FONTFAMILY) };
                                     para4.Inlines.Add(new Run { Text = "· " + examples[l] });
-                                    rtb.Blocks.Add(para4);
+
+                                    // 미리 보기 개수를 넘는 예문은 '더 보기'를 눌렀을 때만 표시
+                                    if (l < EXAMPLE_PREVIEW_COUNT)
+                                        rtb.Blocks.Add(para4);
+                                    else
+                                        hiddenExamples.Add(para4);
                                 }
+
+                                if (hiddenExamples.Count > 0)
+                                    rtb.Blocks.Add(CreateExampleToggle(rtb, hiddenExamples));
                             }
 
                             // 단어 관계
@@ -1104,7 +1151,7 @@ namespace 표준국어대사전.Models
                                     }
                                     else // 첫 단어
                                     {
-                                        Paragraph para4 = new Paragraph { Margin = new Thickness(30, 8, 0, 4) , FontSize = 13 * FONTMAGNIFICATION,
+                                        Paragraph para4 = new Paragraph { Margin = new Thickness(30, 16, 0, 4) , FontSize = 13 * FONTMAGNIFICATION,
                                                                           FontFamily = new FontFamily(FONTFAMILY) };
 
                                         para4.Inlines.Add(new Run { Text = $"「{lexicals[l].type}」 " });
