@@ -374,6 +374,9 @@ namespace 표준국어대사전.Models
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             Grid table = new Grid();
+            // 가로 스크롤바가 생기면 그 높이(약 12~17px)만큼 아래쪽이 가려지므로,
+            // 콘텐츠 최하단에 스크롤바 두께보다 큰 여백 띠를 비워 두어 어종 라벨 행이 가려지지 않게 한다.
+            table.Margin = new Thickness(0, 0, 0, 20);
             scroller.Content = table;
             grid.Children.Add(scroller);
 
