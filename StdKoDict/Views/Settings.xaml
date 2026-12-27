@@ -297,6 +297,18 @@
                                     <TextBlock Text=".NET Runtime (MIT)" Style="{StaticResource LicenseNameStyle}"/>
                                     <HyperlinkButton x:Uid="Set_LicenseLink" Content="라이선스 전문" Style="{StaticResource LicenseLinkStyle}"
                                                      NavigateUri="https://github.com/dotnet/runtime/blob/main/LICENSE.TXT"/>
+
+                                    <TextBlock Text="libhangul - hanja.txt (BSD-3-Clause)" Style="{StaticResource LicenseNameStyle}"/>
+                                    <HyperlinkButton x:Uid="Set_LicenseLink" Content="라이선스 전문" Style="{StaticResource LicenseLinkStyle}"
+                                                     NavigateUri="https://raw.githubusercontent.com/libhangul/libhangul/refs/heads/main/data/hanja/hanja.txt"/>
+
+                                    <TextBlock Text="등급별 선정한자 데이터셋 (한국어문회)" Style="{StaticResource LicenseNameStyle}"/>
+                                    <HyperlinkButton x:Uid="Set_LicenseLink" Content="라이선스 전문" Style="{StaticResource LicenseLinkStyle}"
+                                                     NavigateUri="https://github.com/rycont/hanja-grade-dataset"/>
+
+                                    <TextBlock Text="Unihan Database (Unicode License v3)" Style="{StaticResource LicenseNameStyle}"/>
+                                    <HyperlinkButton x:Uid="Set_LicenseLink" Content="라이선스 전문" Style="{StaticResource LicenseLinkStyle}"
+                                                     NavigateUri="https://www.unicode.org/license.txt"/>
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
