@@ -320,7 +320,7 @@ namespace 표준국어대사전.Models
             }
         }
 
-        // 원어 버튼: 마우스를 올리면 툴팁, 클릭·탭·Enter로 플라이아웃을 열어 원어 조각별 언어를 보여 준다.
+        // 원어 버튼: 마우스를 올리면 툴팁, 클릭·탭·Enter로 플라이아웃을 열어 원어 테이블을 보여 준다.
         private HyperlinkButton CreateOriginalLanguageButton()
         {
             HyperlinkButton button = new HyperlinkButton
@@ -335,59 +335,272 @@ namespace 표준국어대사전.Models
             Windows.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{GetOriginalLanguageTitle()} {original_language}");
 
             // 툴팁과 플라이아웃은 같은 요소를 공유할 수 없어 각각 만든다
-            ToolTipService.SetToolTip(button, new ToolTip { Content = CreateOriginalLanguagePanel() });
+            Grid tooltipPanel = CreateOriginalLanguagePanel();
+            Grid flyoutPanel = CreateOriginalLanguagePanel();
+            ToolTipService.SetToolTip(button, new ToolTip { Content = tooltipPanel });
 
-            Flyout flyout = new Flyout { Content = CreateOriginalLanguagePanel() };
+            Flyout flyout = new Flyout { Content = flyoutPanel };
             Windows.UI.Xaml.Controls.Primitives.FlyoutBase.SetAttachedFlyout(button, flyout);
             button.Click += (sender, e) => Windows.UI.Xaml.Controls.Primitives.FlyoutBase.ShowAttachedFlyout((FrameworkElement)sender);
+
+            // 한자 세부 정보(뜻·부수·획수)는 HanjaDatabase를 실제로 이 버튼이 만들어질 때 1회 로드한다(지연 로딩 싱글톤).
+            // 아직 로드 중이면 완료 콜백에서 두 패널의 테이블을 한자 정보까지 채워 다시 그린다.
+            if (HanjaDatabase.Current == null)
+            {
+                HanjaDatabase.EnsureLoaded(() =>
+                {
+                    if (HanjaDatabase.Current == null)
+                        return;   // 로드 실패: 글자만 표시된 테이블 유지
+                    FillOriginalLanguagePanel(tooltipPanel);
+                    FillOriginalLanguagePanel(flyoutPanel);
+                });
+            }
 
             return button;
         }
 
-        // 원어 세부 정보: 제목 아래에 '원어 글자 | 언어' 줄을 조각 수만큼 쌓는다
+        // 원어 세부 정보 패널: 한자가 여러 글자·여러 구간을 담을 테이블 홀더(스크롤).
+        // 테이블 내용은 FillOriginalLanguagePanel이 채우며, 한자 데이터 로딩 완료 후 다시 호출되어 재구성될 수 있다.
         private Grid CreateOriginalLanguagePanel()
         {
             Grid grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            // 원어 글자와 언어 이름의 기준선이 맞도록 패널 전체에 같은 글꼴을 쓴다
-            FontFamily fontFamily = new FontFamily(FONTFAMILY);
-
-            TextBlock title = new TextBlock { Text = GetOriginalLanguageTitle(), FontWeight = Windows.UI.Text.FontWeights.Bold,
-                                              FontFamily = fontFamily, Margin = new Thickness(0, 0, 0, 6) };
-            Grid.SetColumnSpan(title, 2);
-            grid.Children.Add(title);
-
-            int row = 1;
-            foreach (OriginalLanguagePart part in original_language_parts)
+            // 구간이 많아 너비가 넘어가면 가로 스크롤
+            ScrollViewer scroller = new ScrollViewer
             {
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                MaxWidth = 420 * FONTMAGNIFICATION,
+                HorizontalAlignment = HorizontalAlignment.Left
+            };
+            Grid table = new Grid();
+            scroller.Content = table;
+            grid.Children.Add(scroller);
 
-                // 병기 구분 기호(예: 沙果 / 砂果의 '/')는 원어가 아니므로 '또는' 구분선으로 그린다
+            // 데이터 로딩 완료 후 이 패널을 다시 채울 때 테이블만 교체하기 위한 표식
+            grid.Tag = table;
+
+            FillOriginalLanguagePanel(grid);
+            return grid;
+        }
+
+        // 원어 패널의 테이블(행 = 원어 글자/어종 이름 2행, 열 = 어종 구간별)을 채운다.
+        // 한자 데이터가 아직 없으면 한자 글자만 표시되고, 로딩 완료 후 이 메서드가 다시 호출되어 세부 정보가 채워진다.
+        private void FillOriginalLanguagePanel(Grid panel)
+        {
+            Grid table = panel.Tag as Grid;
+            if (table == null)
+                return;
+
+            table.Children.Clear();
+            table.ColumnDefinitions.Clear();
+            table.RowDefinitions.Clear();
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 원어 글자
+            table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 어종 이름
+
+            FontFamily fontFamily = new FontFamily(FONTFAMILY);
+            List<OriginalLanguagePart> parts = original_language_parts;
+            int column = 0;
+            foreach (OriginalLanguagePart part in parts)
+            {
+                table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                // 병기 구분 기호(예: 沙果 / 砂果의 '/')는 원어가 아니므로 '또는' 세로 구분선으로 그린다
                 if (part.IsAlternativeSeparator)
                 {
                     FrameworkElement separator = CreateOriginalLanguageSeparator(fontFamily);
-                    Grid.SetRow(separator, row++);
-                    Grid.SetColumnSpan(separator, 2);
-                    grid.Children.Add(separator);
+                    Grid.SetColumn(separator, column);
+                    Grid.SetRowSpan(separator, 2);
+                    table.Children.Add(separator);
+                    column++;
                     continue;
                 }
 
-                TextBlock text = new TextBlock { Text = part.text, FontFamily = fontFamily,
-                                                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 16, 2) };
-                Grid.SetRow(text, row);
-                grid.Children.Add(text);
+                bool isLast = column == parts.Count - 1
+                              || parts[column + 1].IsAlternativeSeparator;
 
-                TextBlock type = new TextBlock { Text = part.language_type, Opacity = 0.7, FontFamily = fontFamily,
-                                                 VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 2) };
-                Grid.SetRow(type, row++);
-                Grid.SetColumn(type, 1);
-                grid.Children.Add(type);
+                // 윗행: 원어 글자칸 — Border는 칸을 꽉 채우고(구분선이 행 높이만큼 그려지게), 내용은 안에서 가운데 정렬
+                Border contentCell = new Border
+                {
+                    BorderThickness = new Thickness(0, 0, isLast ? 0 : 1, 0),
+                    BorderBrush = ThemeHelper.GetBrush("BorderBrush"),
+                    Padding = new Thickness(10 * FONTMAGNIFICATION, 8 * FONTMAGNIFICATION, 10 * FONTMAGNIFICATION, 8 * FONTMAGNIFICATION)
+                };
+                Grid.SetColumn(contentCell, column);
+                Grid.SetRow(contentCell, 0);
+
+                if (part.language_type == "한자")
+                    contentCell.Child = CreateHanjaCell(part.text, fontFamily);
+                else
+                    contentCell.Child = new TextBlock
+                    {
+                        Text = part.text, FontSize = 14 * FONTMAGNIFICATION, FontFamily = fontFamily,
+                        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                    };
+                table.Children.Add(contentCell);
+
+                // 아랫행: 어종 이름칸 (굵은 글씨) — Border는 칸을 꽉 채워 가로 실선이 칸 폭만큼 그려지게
+                Border footerCell = new Border
+                {
+                    BorderThickness = new Thickness(0, 1, isLast ? 0 : 1, 0),
+                    BorderBrush = ThemeHelper.GetBrush("BorderBrush"),
+                    Padding = new Thickness(10 * FONTMAGNIFICATION, 4 * FONTMAGNIFICATION, 10 * FONTMAGNIFICATION, 4 * FONTMAGNIFICATION)
+                };
+                Grid.SetColumn(footerCell, column);
+                Grid.SetRow(footerCell, 1);
+                footerCell.Child = new TextBlock
+                {
+                    Text = part.language_type, FontWeight = Windows.UI.Text.FontWeights.Bold,
+                    FontSize = 12 * FONTMAGNIFICATION, FontFamily = fontFamily,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                table.Children.Add(footerCell);
+
+                column++;
+            }
+        }
+
+        // 한자 구간칸: 한자 글자마다 3단(한자 크게 / 뜻+음 작게 / 부수·총획 더 작게·옅게)을 가로로 나란히 보여 준다.
+        // 뜻이 콤마로 여러 개인 경우(예: "다할 극, 극진할 극") 줄마다 하나씩 보여 주는데,
+        // 행 정렬 Grid를 써서 글자마다 뜻 줄 수가 달라도 한자·뜻·부수 각 행의 높이가 통일되게 맞춘다.
+        // 한자 데이터가 없거나 항목을 찾지 못한 글자는 한자 글자만 표시한다.
+        private FrameworkElement CreateHanjaCell(string text, FontFamily fontFamily)
+        {
+            // 1단계: 글자를 나누고 데이터를 찾아 뜻·부수·총획 정보를 모은다 (줄 수를 미리 알아야 행 정의가 정해짐)
+            List<string> hanjas = new List<string>(EnumerateTextElements(text));
+            int charCount = hanjas.Count;
+
+            List<List<string>> meaningsPerChar = new List<List<string>>();
+            List<string> radicalLines = new List<string>();
+            int maxMeaningCount = 0;
+            foreach (string hanja in hanjas)
+            {
+                HanjaInfo info = FindOriginalLanguageHanja(hanja);
+
+                // 뜻(훈) — 데이터에 독음이 이미 포함되어 있다 (예: "다할 극"). 빈 뜻은 건너뛴다.
+                List<string> meanings = new List<string>();
+                if (info != null && info.HasMeaning)
+                {
+                    foreach (string rawMeaning in info.Meaning.Split(','))
+                    {
+                        string meaning = rawMeaning.Trim();
+                        if (meaning.Length > 0)
+                            meanings.Add(meaning);
+                    }
+                }
+                meaningsPerChar.Add(meanings);
+                if (meanings.Count > maxMeaningCount)
+                    maxMeaningCount = meanings.Count;
+
+                // 부수·총획 — 없는 값은 생략하고 전체가 비었으면 줄을 숨긴다
+                List<string> strokeParts = new List<string>();
+                if (info != null)
+                {
+                    if (!string.IsNullOrEmpty(info.Radical))
+                        strokeParts.Add($"부수 {info.Radical}");
+                    if (info.TotalStrokes > 0)
+                        strokeParts.Add($"총획 {info.TotalStrokes}");
+                }
+                radicalLines.Add(strokeParts.Count > 0 ? string.Join(" / ", strokeParts) : null);
             }
 
-            return grid;
+            // 2단계: 행 = [한자] + [뜻 × maxMeaningCount] + [부수·총획], 열 = 글자별 Grid.
+            // 각 행 높이가 글자 전체에서 공유되므로 옆 글자의 뜻 줄 수가 달라져도 한자 높이가 어긋나지 않는다.
+            Grid cellGrid = new Grid
+            {
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            for (int i = 0; i < charCount; i++)
+                cellGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            cellGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 한자
+            for (int r = 0; r < maxMeaningCount; r++)
+                cellGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 뜻
+            cellGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 부수·총획
+
+            for (int i = 0; i < charCount; i++)
+            {
+                // 글자 사이 간격 (열별 왼쪽 여백)
+                double sideMargin = i == 0 ? 0 : 12 * FONTMAGNIFICATION;
+
+                TextBlock hanjaText = new TextBlock
+                {
+                    Text = hanjas[i], FontSize = 20 * FONTMAGNIFICATION, FontFamily = fontFamily,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(sideMargin, 0, 0, 0)
+                };
+                Grid.SetRow(hanjaText, 0);
+                Grid.SetColumn(hanjaText, i);
+                cellGrid.Children.Add(hanjaText);
+
+                for (int r = 0; r < meaningsPerChar[i].Count; r++)
+                {
+                    TextBlock meaningText = new TextBlock
+                    {
+                        Text = meaningsPerChar[i][r], FontSize = 12 * FONTMAGNIFICATION, FontFamily = fontFamily,
+                        Opacity = 0.85, HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(sideMargin, r == 0 ? 2 : 1, 0, 0)
+                    };
+                    Grid.SetRow(meaningText, r + 1);
+                    Grid.SetColumn(meaningText, i);
+                    cellGrid.Children.Add(meaningText);
+                }
+
+                if (radicalLines[i] != null)
+                {
+                    TextBlock radicalText = new TextBlock
+                    {
+                        Text = radicalLines[i], FontSize = 11 * FONTMAGNIFICATION, FontFamily = fontFamily,
+                        Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center,
+                        Margin = new Thickness(sideMargin, 1, 0, 0)
+                    };
+                    Grid.SetRow(radicalText, maxMeaningCount + 1);
+                    Grid.SetColumn(radicalText, i);
+                    cellGrid.Children.Add(radicalText);
+                }
+            }
+
+            return cellGrid;
+        }
+
+        // 한자 글자 하나로 한자 사전 항목을 찾는다. 같은 한자의 독음이 여러 개면(예: 車 = 거/차)
+        // 이 단어의 발음(prons)에 독음이 포함된 항목을 고르고, 없으면 첫 항목(독음 순서상 처음)을 쓴다.
+        private HanjaInfo FindOriginalLanguageHanja(string hanja)
+        {
+            HanjaDatabase db = HanjaDatabase.Current;
+            if (db == null)
+                return null;
+
+            HanjaInfo[] readings = db.GetByHanja(hanja);
+            if (readings == null)
+                return null;
+            if (readings.Length == 1)
+                return readings[0];
+
+            if (prons != null)
+            {
+                foreach (string pron in prons)
+                {
+                    if (string.IsNullOrEmpty(pron))
+                        continue;
+                    foreach (HanjaInfo info in readings)
+                    {
+                        if (!string.IsNullOrEmpty(info.Reading) && pron.Contains(info.Reading))
+                            return info;
+                    }
+                }
+            }
+            return readings[0];
+        }
+
+        // 문자열을 글자 단위로 나눈다 (U+FFFF 초과 한자 = surrogate pair 1글자를 1 요소로)
+        private static IEnumerable<string> EnumerateTextElements(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                yield break;
+            System.Globalization.TextElementEnumerator enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+            while (enumerator.MoveNext())
+                yield return (string)enumerator.Current;
         }
 
         // 뜻풀이마다 처음에 보여 줄 예문 개수
@@ -493,35 +706,39 @@ namespace 표준국어대사전.Models
             };
         }
 
-        // ── 또는 ── 형태의 구분선
+        // ─ 또는 ─ 형태의 세로 구분선 (병기 구간 사이, 테이블 두 행을 세로로 지남)
         private static FrameworkElement CreateOriginalLanguageSeparator(FontFamily fontFamily)
         {
-            Grid separator = new Grid { Margin = new Thickness(0, 2, 0, 4) };
-            separator.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            separator.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            separator.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid separator = new Grid { Margin = new Thickness(2, 2, 2, 2) };
+            separator.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            separator.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            separator.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
-            Windows.UI.Xaml.Shapes.Rectangle left = new Windows.UI.Xaml.Shapes.Rectangle
+            Windows.UI.Xaml.Shapes.Rectangle top = new Windows.UI.Xaml.Shapes.Rectangle
             {
-                Height = 1, MinWidth = 12, Fill = new SolidColorBrush(Colors.Gray), Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center
+                Width = 1, Fill = ThemeHelper.GetBrush("BorderBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch
             };
-            Windows.UI.Xaml.Shapes.Rectangle right = new Windows.UI.Xaml.Shapes.Rectangle
+            Windows.UI.Xaml.Shapes.Rectangle bottom = new Windows.UI.Xaml.Shapes.Rectangle
             {
-                Height = 1, MinWidth = 12, Fill = new SolidColorBrush(Colors.Gray), Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center
+                Width = 1, Fill = ThemeHelper.GetBrush("BorderBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch
             };
-            Grid.SetColumn(right, 2);
+            Grid.SetRow(top, 0);
+            Grid.SetRow(bottom, 2);
 
             string orText = Windows.ApplicationModel.Resources.ResourceLoader.GetForCurrentView().GetString("OriginalLanguageOr");
             TextBlock label = new TextBlock
             {
                 Text = string.IsNullOrEmpty(orText) ? "또는" : orText,
-                FontFamily = fontFamily, FontSize = 12, Opacity = 0.7, Margin = new Thickness(6, 0, 6, 0)
+                FontFamily = fontFamily, FontSize = 10, Opacity = 0.7, Margin = new Thickness(4, 2, 4, 2),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(label, 1);
+            Grid.SetRow(label, 1);
 
-            separator.Children.Add(left);
+            separator.Children.Add(top);
             separator.Children.Add(label);
-            separator.Children.Add(right);
+            separator.Children.Add(bottom);
             return separator;
         }
 

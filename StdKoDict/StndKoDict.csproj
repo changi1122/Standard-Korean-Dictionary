@@ -32,6 +32,9 @@
 	</ItemGroup>
 	<ItemGroup>
 	  <Content Include="Assets\Fonts\*.ttf" />
+	  <Content Include="Data\hanja_dict.txt">
+	    <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+	  </Content>
 	</ItemGroup>
 	<ItemGroup>
 	  <Folder Include="AppPackages\" />
